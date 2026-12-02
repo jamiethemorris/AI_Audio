@@ -30,6 +30,11 @@
       const a = blk.querySelector("audio"), img = blk.querySelector('img[alt="spectrogram"], [data-seek] img');
       if (!a || !img || img.dataset.sa3hl) return;
       img.dataset.sa3hl = "1";
+      // gradio patches the list in place: the row (and often the wrap) outlives the <audio> / <img>
+      // this setup closes over. Drop the previous setup's listeners first, or each re-render leaves
+      // another set on the row that keeps the replaced audio and spectrogram alive.
+      if (blk._sa3hl) blk._sa3hl.abort();
+      const ac = blk._sa3hl = new AbortController(), on = { signal: ac.signal }, cap = { capture: true, signal: ac.signal };
       const wrap = img.parentElement;
       wrap.style.position = wrap.style.position || "relative";
       const cv = document.createElement("canvas");
@@ -49,16 +54,18 @@
       };
       const load = (fresh) => view(r, fresh).then((v) => { if (v) { wrap._v = v; bands = v.highlights || []; draw(); } });
       load();
-      a.addEventListener("loadedmetadata", draw);
-      new ResizeObserver(draw).observe(wrap);
+      a.addEventListener("loadedmetadata", draw, on);
+      const ro = new ResizeObserver(draw);
+      ro.observe(wrap);
+      ac.signal.addEventListener("abort", () => ro.disconnect());
       let down = null, dragged = false;
       const tAt = (e) => { const b = wrap.getBoundingClientRect(); return Math.max(0, Math.min(dur(), ((e.clientX - b.left) / b.width) * dur())); };
-      wrap.addEventListener("pointerdown", (e) => { if (e.button !== 0) return; down = { x: e.clientX, t: tAt(e), id: e.pointerId }; dragged = false; }, true);
+      wrap.addEventListener("pointerdown", (e) => { if (e.button !== 0) return; down = { x: e.clientX, t: tAt(e), id: e.pointerId }; dragged = false; }, cap);
       wrap.addEventListener("pointermove", (e) => {
         if (!down) return;
         if (!dragged && Math.abs(e.clientX - down.x) >= 4) { dragged = true; try { wrap.setPointerCapture(down.id); } catch (er) { /* gone */ } }
         if (dragged) { const t = tAt(e); sel = [Math.min(down.t, t), Math.max(down.t, t)]; draw(); }
-      }, true);
+      }, cap);
       wrap.addEventListener("pointerup", async (e) => {
         if (!down) return;
         const was = dragged, t0 = down.t;
@@ -93,10 +100,10 @@
           "-",
           { label: "Remove highlight", danger: true, fn: async () => { await fetch("/sa3/highlights", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: v.id, op: "remove", h: { id: b.id } }) }); load(true); } },
         ]);
-      }, true);
+      }, cap);
       // a drag on the dadaspec must not seek (upstream onclick) or start the row's HTML5 drag
-      wrap.addEventListener("click", (e) => { if (dragged || bands.some((x) => { const t = tAt(e); return t >= x.s0 && t <= x.s1; })) { e.stopPropagation(); e.preventDefault(); dragged = false; } }, true);
-      blk.addEventListener("dragstart", (e) => { if (down || e.target === img || wrap.contains(e.target)) e.preventDefault(); }, true);
+      wrap.addEventListener("click", (e) => { if (dragged || bands.some((x) => { const t = tAt(e); return t >= x.s0 && t <= x.s1; })) { e.stopPropagation(); e.preventDefault(); dragged = false; } }, cap);
+      blk.addEventListener("dragstart", (e) => { if (down || e.target === img || wrap.contains(e.target)) e.preventDefault(); }, cap);
       img.setAttribute("draggable", "false");
     });
   }
