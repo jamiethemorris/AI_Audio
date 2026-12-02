@@ -506,6 +506,18 @@
     });
   }
 
+  // List rows load their audio only when asked (studio.py _lazy_audio), and upstream's click-to-seek
+  // on the spectrogram needs the clip's duration: for a row that hasn't loaded yet, load it, then
+  // seek and play. Bubble phase, so a highlight drag that swallowed the click doesn't reach this.
+  document.addEventListener("click", (e) => {
+    const sk = e.target.closest && e.target.closest("#sa3-out .blk [onclick]");
+    const a = sk && sk.querySelector('img[alt="spectrogram"]') && sk.closest(".blk").querySelector("audio");
+    if (!a || a.readyState >= 1) return;                 // loaded: upstream's onclick has done it
+    const f = (e.clientX - sk.getBoundingClientRect().left) / sk.clientWidth;
+    a.addEventListener("loadedmetadata", () => { a.currentTime = f * (a.duration || 0); a.play(); }, { once: true });
+    a.preload = "metadata"; a.load();
+  });
+
   // ── right-click any rendered clip → "Show in Finder" (the kit's ui/reveal.js + menu, POST /sa3/reveal) ──
   document.addEventListener("contextmenu", (e) => {
     const blk = e.target.closest && e.target.closest(".sa3-player .blk, #sa3-out .blk, #sa3-hist .blk, #sa3-more .blk, #sa3-lib .blk");
