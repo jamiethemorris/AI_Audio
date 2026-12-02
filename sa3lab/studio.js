@@ -522,14 +522,21 @@
 
   // ── drag any rendered clip onto an audio input on the left ──
   const MIME = "application/x-sa3-audio";
+  // gradio re-renders the list by patching it in place: a row's .blk node survives, with its
+  // attributes reset and a fresh <audio> / <img> inside. So the attribute only marks "this render
+  // is set up"; the listeners go on once per node (_sa3drag) and look the clip up when the drag
+  // starts. Capturing the <audio> here kept every replaced one (a loaded player) alive for good.
   function makeDraggable() {
     document.querySelectorAll("#sa3-out .blk:not([data-sa3drag]), #sa3-lib .blk:not([data-sa3drag])").forEach((blk) => {
-      const a = blk.querySelector("audio");
-      if (!a) return;
+      if (!blk.querySelector("audio")) return;
       blk.dataset.sa3drag = "1";
       blk.setAttribute("draggable", "true");
       blk.querySelectorAll("img").forEach((im) => im.setAttribute("draggable", "false"));
+      if (blk._sa3drag) return;
+      blk._sa3drag = true;
       blk.addEventListener("dragstart", (e) => {
+        const a = blk.querySelector("audio");
+        if (!a) return;
         const src = new URL(a.getAttribute("src"), location.href).href;
         e.dataTransfer.setData(MIME, JSON.stringify({ src, name: clipName(a) }));
         e.dataTransfer.setData("text/uri-list", src);
@@ -1445,12 +1452,19 @@
 
     // audio: tap whichever <audio> is playing (one plays at a time upstream)
     let ctx = null, an = null, buf = null, tbuf = null;
-    const tapped = new WeakSet();
+    // A tapped element is held by its source node for as long as that node is wired to the output,
+    // and gradio swaps every <audio> on each render: unplug the taps of clips that left the page
+    // (wired again if keepPlaying puts one back), or each played clip stays in the audio graph forever.
+    const tapped = new WeakMap();               // element → its source node (an element can be tapped only once)
+    const wired = new Set();                    // elements whose node is connected right now
+    const wire = (el) => { const src = tapped.get(el); src.connect(ctx.destination); src.connect(an); wired.add(el); };
+    const unplugGone = () => { for (const el of wired) if (!el.isConnected && el.paused) { tapped.get(el).disconnect(); wired.delete(el); } };
     document.addEventListener("play", async (e) => {
       const el = e.target;
       if (!(el instanceof HTMLMediaElement)) return;
       if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});   // tapped clips sound only through ctx
-      if (tapped.has(el)) return;
+      unplugGone();
+      if (tapped.has(el)) { if (!wired.has(el)) wire(el); return; }
       if (!(navigator.userActivation && navigator.userActivation.hasBeenActive)) return;
       try {
         if (!ctx) {
@@ -1460,9 +1474,8 @@
         }
         await ctx.resume();
         if (ctx.state !== "running") return;     // never route audio into a muted graph
-        const src = ctx.createMediaElementSource(el);
-        src.connect(ctx.destination); src.connect(an);
-        tapped.add(el);
+        tapped.set(el, ctx.createMediaElementSource(el));
+        wire(el);
       } catch (err) { console.warn("[sa3] bg audio tap skipped", err); }
     }, true);
 
