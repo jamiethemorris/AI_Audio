@@ -115,6 +115,7 @@ import outdir  # noqa: E402  (switchable output folder: view + render destinatio
 import extend  # noqa: E402  (Extend button: re-render a clip longer, the clip kept as inpaint context)
 import arranger_link  # noqa: E402  (Arranger button + "Send to SA3" from sa3lab/arranger/)
 import segments  # noqa: E402  (spans drawn on the inpaint / a2a input's dadaspec → mask / σ map)
+import chroma_guide  # noqa: E402  (Pitch guidance: the render follows the input's notes; chroma_guide.py/.js/.css)
 import engine  # noqa: E402  (the render path: noise, segments, condmix, condsrc, anarchy, stop checks)
 import remote  # noqa: E402  (the RTX 3090 box: render-on chip, job dispatch, outputs/ archive)
 import loras  # noqa: E402  (the loras/ library + the kit LoRA stack ↔ upstream's 3 slots)
@@ -340,13 +341,14 @@ def _install_stop_hooks():
         bound.apply_defaults()
 
         seg = segments.current()    # this job's drawn spans (handler thread → MLX thread)
+        pg = chroma_guide.current()  # this job's pitch guidance (chroma_guide.py)
 
         def run(*a, **kw):          # executes on the MLX owner thread
             _stop["run"] = epoch
             library.progress_start(bound)
             try:
                 _check_stop()       # a stopped chain's pregen dies before T5
-                with segments.active(seg, bound):
+                with segments.active(seg, bound), chroma_guide.active(pg, bound):
                     out = fn(*a, **kw)
                 _check_stop()       # stopped during the last decode chunk / the kept-audio paste: not saved
                 return out
@@ -619,7 +621,7 @@ CSS += ("#sa3-promote{display:none !important}"
         "#sa3-out{gap:6px !important}"
         "#sa3-out .html-container{padding:0 !important; margin:0 !important}")
 JS = (Path(__file__).with_name("studio.js")).read_text()
-CSS, JS = addons.assets(CSS, JS, "anarchy_ui", "outdir", "extend", "uiprefs", "arranger_link", "segments", "composer_link", "highlights_link", "strength_tl", "lora_link", "djview", "remote")
+CSS, JS = addons.assets(CSS, JS, "anarchy_ui", "outdir", "extend", "uiprefs", "arranger_link", "segments", "composer_link", "highlights_link", "strength_tl", "lora_link", "djview", "remote", "chroma_guide")
 
 
 def _add_restore_on_load(demo, render_player):
@@ -1036,6 +1038,7 @@ def main():
         outdir.install(self, persist, hispec.render_spectrogram_png, orig_render_player,
                        HISTORY_ON_LOAD)          # after _wire_handlers: wraps outside it
         segments.wire(self)                      # outermost: strips the spans box off the inputs
+        chroma_guide.wire(self)                  # after segments.wire: reads the segments box, passes it on
         kw.update(share=False, server_name="127.0.0.1", theme=theme, css=CSS, js=JS)
         kw["allowed_paths"] = list(kw.get("allowed_paths") or []) + [out_real, str(outdir.ROOT)]
         print("SA3 Studio → http://127.0.0.1:%s" % (kw.get("server_port") or 7860), flush=True)

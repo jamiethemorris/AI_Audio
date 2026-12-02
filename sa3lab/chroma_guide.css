@@ -1,0 +1,12 @@
+/* Pitch guidance slider under the Inpaint / Audio → audio inputs (chroma_guide.js). Same palette as segments.css. */
+.block:not(.sa3seg-on) > .sa3-pg { display: none; }
+.sa3-pg { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 10px 8px; font-size: 11.5px; color: #a3a3b5; user-select: none; }
+.sa3-pg .pg-l { font-weight: 600; color: #c9c9d6; white-space: nowrap; }
+.sa3-pg .pg-r { flex: 1; min-width: 90px; max-width: 220px; accent-color: #9b8cff; cursor: pointer; }
+.sa3-pg .pg-v { min-width: 26px; font: 600 11px "JetBrains Mono", ui-monospace, monospace; color: #8b8b9c; }
+.sa3-pg.on .pg-v { color: #e6e1ff; }
+.sa3-pg .pg-q { width: 15px; height: 15px; display: grid; place-items: center; border-radius: 50%; font-size: 10px; cursor: help;
+  color: #8b8b9c; border: 1px solid rgba(255,255,255,.14); }
+.sa3-pg .pg-n { flex-basis: 100%; font-size: 11px; color: #ffb38a; }
+.sa3-pg .pg-n:empty { display: none; }
+.sa3-pg.bad .pg-r { opacity: .4; cursor: not-allowed; }
