@@ -882,6 +882,26 @@ def _set_pref(**kw) -> None:
         PREFS.write_text(json.dumps(_prefs() | kw))
 
 
+@functools.lru_cache(maxsize=512)
+def _clip_seconds(path: str) -> float:
+    try:
+        import soundfile as sf
+        return float(sf.info(path).duration)
+    except Exception:  # noqa: BLE001  (unreadable header: the row just shows 0:00 until played)
+        return 0.0
+
+
+def _lazy_audio(html: str, entry: dict) -> str:
+    """A list row's <audio> loads nothing until it is played (preload="none", like the older rows
+    studio.js appends). Every row used to load its clip up front, and gradio replaces every row's
+    <audio> on each render: in Safari, where each loaded <audio> is a full media player, a 30-row
+    list froze the page for seconds per render (measured 2026-12-01: 8-10 s stalls by render 20,
+    0.4 s with this). data-dur gives studio.js the length to show before the clip is loaded."""
+    dur = (entry.get("gen") or {}).get("seconds") or _clip_seconds(str(entry.get("path", "")))
+    attrs = 'preload="none" ' + (f'data-dur="{float(dur):.3f}" ' if dur else "")
+    return html.replace("<audio controls ", "<audio controls " + attrs, 1)
+
+
 def _row_player(orig):
     """The newest clip is the first row of the history list, not a big player above it:
     same markup as upstream's small=True history row (audio | spectrogram + caption), so
@@ -889,6 +909,8 @@ def _row_player(orig):
     hotswap, radio, loop, auto-download), which upstream only wires into the big layout."""
     def render(entry, *, small=False, **kw):
         html = orig(entry, small=small, **kw)
+        if not (kw.get("autoplay") or kw.get("hotswap")):   # those two start on arrival: they must load
+            html = _lazy_audio(html, entry)
         j, i = html.find(">") + 1, html.find("</audio>")   # end of the opening .blk tag / of <audio>
         if small or i < 0 or not html.endswith("</div>"):
             return html
