@@ -1455,13 +1455,18 @@
     // A tapped element is held by its source node for as long as that node is wired to the output,
     // and gradio swaps every <audio> on each render: unplug the taps of clips that left the page
     // (wired again if keepPlaying puts one back), or each played clip stays in the audio graph forever.
+    // Not in Safari: WebKit hands a tapped clip's audio over late and keeps what was left in its
+    // buffer, so the next play starts with a burst of the old position before the real start
+    // (recorded 2026-12-01, WebKit 26.6: up to 1.5 s of stale audio). There the clip plays
+    // natively and the background runs its idle pattern.
+    const canTap = !(/Safari\//.test(navigator.userAgent) && !/Chrom(e|ium)\//.test(navigator.userAgent));
     const tapped = new WeakMap();               // element → its source node (an element can be tapped only once)
     const wired = new Set();                    // elements whose node is connected right now
     const wire = (el) => { const src = tapped.get(el); src.connect(ctx.destination); src.connect(an); wired.add(el); };
     const unplugGone = () => { for (const el of wired) if (!el.isConnected && el.paused) { tapped.get(el).disconnect(); wired.delete(el); } };
     document.addEventListener("play", async (e) => {
       const el = e.target;
-      if (!(el instanceof HTMLMediaElement)) return;
+      if (!canTap || !(el instanceof HTMLMediaElement)) return;
       if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});   // tapped clips sound only through ctx
       unplugGone();
       if (tapped.has(el)) { if (!wired.has(el)) wire(el); return; }
